@@ -30,6 +30,8 @@ from app.handlers import (
     get_registration_handler,
     get_mutabaah_conversation_handler,
     progress_command,
+    handle_progress_callbacks,
+    handle_progress_custom_date_text,
     admin_command,
     stats_command,
     export_command,
@@ -175,6 +177,9 @@ def create_application() -> Application:
 
     app.add_handler(CommandHandler("progress", progress_command))
     app.add_handler(CallbackQueryHandler(progress_command, pattern="^btn_progress$"))
+    app.add_handler(
+        CallbackQueryHandler(handle_progress_callbacks, pattern="^progress_period_")
+    )
 
     # Amalan selection & target settings
     app.add_handler(CommandHandler(["amalan", "settings"], settings_command))
@@ -206,8 +211,11 @@ def create_application() -> Application:
         )
     )
 
-    # General text message handler (custom target & admin custom date range & murobbi custom date)
+    # General text message handler (custom target, admin/murobbi/progress custom date range)
     async def general_text_router(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        if context.user_data.get("waiting_progress_custom_date"):
+            await handle_progress_custom_date_text(update, context)
+            return
         if context.user_data.get("waiting_admin_custom_date"):
             await handle_admin_custom_date_text(update, context)
             return

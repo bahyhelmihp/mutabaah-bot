@@ -297,6 +297,8 @@ async def handle_admin_callbacks(update: Update, context: ContextTypes.DEFAULT_T
 
     if data == "admin_period_custom":
         await query.answer()
+        context.user_data.pop("waiting_progress_custom_date", None)
+        context.user_data.pop("waiting_murobbi_custom_date", None)
         context.user_data["waiting_admin_custom_date"] = True
         prompt = (
             "🔍 *Filter Tanggal / Rentang Bebas*\n\n"

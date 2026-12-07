@@ -42,9 +42,38 @@ async def get_user_main_menu_keyboard(user_id: int) -> InlineKeyboardMarkup:
     return get_main_menu_keyboard(is_murobbi=is_murobbi, is_admin=is_admin)
 
 
-def get_progress_keyboard(has_missing: bool = False) -> InlineKeyboardMarkup:
-    """Keyboard shown below personal monthly progress report."""
+def get_progress_keyboard(
+    has_missing: bool = False,
+    current_period_key: str = "monthly",
+) -> InlineKeyboardMarkup:
+    """Keyboard shown below personal progress report with period filters."""
     keyboard = []
+
+    period_options = [
+        ("today", "📅 Hari Ini"),
+        ("weekly", "📆 7 Hari Terakhir"),
+        ("monthly", "🗓️ Bulan Ini"),
+        ("last_month", "⏪ Bulan Lalu"),
+    ]
+    p_row = []
+    for p_key, p_text in period_options:
+        label = f"• {p_text} •" if p_key == current_period_key else p_text
+        p_row.append(InlineKeyboardButton(label, callback_data=f"progress_period_{p_key}"))
+        if len(p_row) == 2:
+            keyboard.append(p_row)
+            p_row = []
+    if p_row:
+        keyboard.append(p_row)
+
+    custom_label = (
+        "• 🔍 Tanggal Bebas / Custom •"
+        if current_period_key == "custom"
+        else "🔍 Tanggal Bebas / Custom"
+    )
+    keyboard.append([
+        InlineKeyboardButton(custom_label, callback_data="progress_period_custom")
+    ])
+
     if has_missing:
         keyboard.append([
             InlineKeyboardButton("🗓️ Isi Hari yang Kosong / Terlewat", callback_data="btn_edit")

@@ -249,6 +249,8 @@ async def handle_murobbi_callbacks(update: Update, context: ContextTypes.DEFAULT
         await show_binaan_list(update, context, user.id, is_refresh=True)
     elif data.startswith("binaan_period_custom_"):
         mutarabbi_id = data.replace("binaan_period_custom_", "").strip()
+        context.user_data.pop("waiting_progress_custom_date", None)
+        context.user_data.pop("waiting_admin_custom_date", None)
         context.user_data["waiting_murobbi_custom_date"] = mutarabbi_id
         meta = mapping_service.get_mutarabbi_meta(mutarabbi_id)
         b_name = meta.get("name", f"ID {mutarabbi_id}") if meta else f"ID {mutarabbi_id}"

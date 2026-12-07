@@ -888,6 +888,167 @@ class TestBerhalanganFeature(unittest.IsolatedAsyncioTestCase):
             self.assertIn("2026-11-01", res["all_submitted_dates"])
 
 
+class TestProgressPeriodFilter(unittest.IsolatedAsyncioTestCase):
+    def test_progress_keyboard_contains_period_buttons(self):
+        kb = get_progress_keyboard(has_missing=False, current_period_key="weekly")
+        btn_data = [btn.callback_data for row in kb.inline_keyboard for btn in row]
+        btn_texts = [btn.text for row in kb.inline_keyboard for btn in row]
+
+        self.assertIn("progress_period_today", btn_data)
+        self.assertIn("progress_period_weekly", btn_data)
+        self.assertIn("progress_period_monthly", btn_data)
+        self.assertIn("progress_period_last_month", btn_data)
+        self.assertIn("progress_period_custom", btn_data)
+        self.assertIn("• 📆 7 Hari Terakhir •", btn_texts)
+
+    async def test_progress_callback_weekly_period(self):
+        from app.handlers.progress import handle_progress_callbacks
+
+        update = MagicMock()
+        user = MagicMock()
+        user.id = 12345
+        update.effective_user = user
+        update.callback_query = MagicMock()
+        update.callback_query.data = "progress_period_weekly"
+        update.callback_query.answer = AsyncMock()
+        update.callback_query.edit_message_text = AsyncMock()
+        update.callback_query.message = MagicMock()
+        update.callback_query.message.reply_text = AsyncMock()
+
+        context = MagicMock()
+        context.user_data = {}
+
+        mock_period_data = {
+            "period_key": "weekly",
+            "period_label": "7 Hari Terakhir (1 Desember - 7 Desember 2026)",
+            "start_date": "2026-12-01",
+            "end_date": "2026-12-07",
+            "days_submitted": 5,
+            "days_passed": 7,
+            "missing_dates": ["2026-12-02", "2026-12-05"],
+            "items": {},
+            "completion_percentage": 71.4,
+        }
+
+        with patch("app.handlers.progress.MembersService") as MockMS, \
+             patch("app.handlers.progress.StatisticsService") as MockStats:
+            MockMS.return_value.is_registered = AsyncMock(return_value=True)
+            MockStats.return_value.calculate_user_period_progress = AsyncMock(return_value=mock_period_data)
+
+            await handle_progress_callbacks(update, context)
+
+            update.callback_query.edit_message_text.assert_called_once()
+            text = update.callback_query.edit_message_text.call_args.kwargs["text"]
+            self.assertIn("7 Hari Terakhir", text)
+            self.assertIn("2026-12-01 s/d 2026-12-07", text)
+            self.assertIn("5 dari 7 hari", text)
+
+    async def test_progress_callback_custom_prompt_and_text(self):
+        from app.handlers.progress import (
+            handle_progress_callbacks,
+            handle_progress_custom_date_text,
+        )
+
+        # Step 1: click custom button
+        update_cb = MagicMock()
+        user = MagicMock()
+        user.id = 12345
+        update_cb.effective_user = user
+        update_cb.callback_query = MagicMock()
+        update_cb.callback_query.data = "progress_period_custom"
+        update_cb.callback_query.answer = AsyncMock()
+        update_cb.callback_query.message = MagicMock()
+        update_cb.callback_query.message.reply_text = AsyncMock()
+
+        context = MagicMock()
+        context.user_data = {}
+
+        with patch("app.handlers.progress.MembersService") as MockMS:
+            MockMS.return_value.is_registered = AsyncMock(return_value=True)
+            await handle_progress_callbacks(update_cb, context)
+
+        self.assertTrue(context.user_data.get("waiting_progress_custom_date"))
+        update_cb.callback_query.message.reply_text.assert_called_once()
+
+        # Step 2: invalid text keeps waiting flag
+        update_bad = MagicMock()
+        update_bad.effective_user = user
+        update_bad.message = MagicMock()
+        update_bad.message.text = "tanggal asal"
+        update_bad.message.reply_text = AsyncMock()
+
+        await handle_progress_custom_date_text(update_bad, context)
+        self.assertTrue(context.user_data.get("waiting_progress_custom_date"))
+        self.assertIn("Format tanggal tidak dikenali", update_bad.message.reply_text.call_args[0][0])
+
+        # Step 3: valid date range clears waiting flag and sends progress
+        update_ok = MagicMock()
+        update_ok.effective_user = user
+        update_ok.message = MagicMock()
+        update_ok.message.text = "2026-10-01 s/d 2026-10-14"
+        update_ok.message.reply_text = AsyncMock()
+
+        mock_custom_data = {
+            "period_key": "custom",
+            "period_label": "Rentang 1 Oktober 2026 s/d 14 Oktober 2026",
+            "start_date": "2026-10-01",
+            "end_date": "2026-10-14",
+            "days_submitted": 14,
+            "days_passed": 14,
+            "missing_dates": [],
+            "items": {},
+            "completion_percentage": 92.5,
+        }
+
+        with patch("app.handlers.progress.StatisticsService") as MockStats:
+            MockStats.return_value.calculate_user_period_progress = AsyncMock(return_value=mock_custom_data)
+            await handle_progress_custom_date_text(update_ok, context)
+
+        self.assertFalse(context.user_data.get("waiting_progress_custom_date"))
+        reply_text = update_ok.message.reply_text.call_args[0][0]
+        self.assertIn("Rentang 1 Oktober 2026 s/d 14 Oktober 2026", reply_text)
+        self.assertIn("2026-10-01 s/d 2026-10-14", reply_text)
+        self.assertIn("92.5%", reply_text)
+
+    async def test_progress_command_with_custom_args(self):
+        from app.handlers.progress import progress_command
+
+        update = MagicMock()
+        user = MagicMock()
+        user.id = 12345
+        update.effective_user = user
+        update.callback_query = None
+        update.message = MagicMock()
+        update.message.reply_text = AsyncMock()
+
+        context = MagicMock()
+        context.user_data = {}
+        context.args = ["2026-10-01", "-", "2026-10-10"]
+
+        mock_custom_data = {
+            "period_key": "custom",
+            "period_label": "Rentang 1 Oktober 2026 s/d 10 Oktober 2026",
+            "start_date": "2026-10-01",
+            "end_date": "2026-10-10",
+            "days_submitted": 10,
+            "days_passed": 10,
+            "missing_dates": [],
+            "items": {},
+            "completion_percentage": 88.0,
+        }
+
+        with patch("app.handlers.progress.MembersService") as MockMS, \
+             patch("app.handlers.progress.StatisticsService") as MockStats:
+            MockMS.return_value.is_registered = AsyncMock(return_value=True)
+            MockStats.return_value.calculate_user_period_progress = AsyncMock(return_value=mock_custom_data)
+
+            await progress_command(update, context)
+
+        reply_text = update.message.reply_text.call_args[0][0]
+        self.assertIn("Rentang 1 Oktober 2026 s/d 10 Oktober 2026", reply_text)
+        self.assertIn("88.0%", reply_text)
+
+
 if __name__ == "__main__":
     unittest.main()
 
